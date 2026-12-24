@@ -42,7 +42,7 @@ test('adding ignores blanks and duplicates; removing keeps two in play', () => {
   expect(remaining(h)).toHaveLength(2)
 })
 
-test('cheat mode always picks White Chicks while it is in, then draws fairly', () => {
+test('cheat mode always picks White Chicks while it is in', () => {
   const g = newGame()
   for (const r of [0, 0.3, 0.999]) expect(pickNext(g, true, r).title).toBe('White Chicks')
   const after = knockOut(g, pickNext(g, true).id)
@@ -50,4 +50,29 @@ test('cheat mode always picks White Chicks while it is in, then draws fairly', (
   expect(pickNext(after, true, 0.999).title).toBe('Prancer')
   expect(pickNext(undo(after), true, 0).title).toBe('White Chicks')
   expect(pickNext(g, false, 0).title).toBe('The Grinch')
+})
+
+test('with cheat mode on, Guardians of the Galaxy wins every game', () => {
+  for (let game = 0; game < 300; game++) {
+    let g = newGame()
+    while (!winner(g)) g = knockOut(g, pickNext(g, true).id)
+    expect(g.out[0]).toBe('m8')
+    expect(winner(g)!.title).toBe('Guardians of the Galaxy Holiday Special')
+  }
+})
+
+test('switched on mid-game, cheat mode still saves Guardians; without it, any movie can win', () => {
+  for (let game = 0; game < 300; game++) {
+    let g = newGame()
+    for (let i = 0; i < 6; i++) g = knockOut(g, remaining(g).filter((m) => m.id !== 'm5')[0].id)
+    while (!winner(g)) g = knockOut(g, pickNext(g, true).id)
+    expect(winner(g)!.id).toBe('m5')
+  }
+  const winners = new Set<string>()
+  for (let game = 0; game < 400; game++) {
+    let g = newGame()
+    while (!winner(g)) g = knockOut(g, pickNext(g, false).id)
+    winners.add(winner(g)!.id)
+  }
+  expect(winners.size).toBe(15)
 })
