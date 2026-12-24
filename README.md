@@ -17,17 +17,15 @@ by Vitalijs Barilo on Unsplash (Unsplash License). The wreath is drawn by `art/p
 
 ## Shared movie lists
 
-Each year has its own list in Firestore (Firebase project `xmas-wheel-701a2`), at `years/{year}/movies/{id}`.
-Adding, renaming, removing or clearing on one device shows up on every other one. Knocked-out movies and cheat
-mode stay on each device. If Firestore can't be reached, each device uses the last list it had, and sends its
-changes later.
+Lists live in Firestore (Firebase project `xmas-wheel-701a2`): `lists/{id}` holds a name and
+`lists/{id}/movies/{id}` its movies. Any list can be created (empty or as a copy), renamed or deleted, and so
+can its movies. Changes show up on every device. Knocked-out movies, cheat mode and which list is showing stay
+on each device. If Firestore can't be reached, each device uses the lists it last had, and sends its changes
+later. A device that hasn't picked or played a list shows the newest one.
 
-From January 1, **Edit movies** offers to start the new year with an empty list. Earlier lists can still be
-picked and played, but not changed.
-
-There is no sign-in: anyone with the address can change the current list, within the limits in
+There is no sign-in: anyone with the address can change or delete lists, within the limits in
 `firestore.rules`. Publishing the site doesn't publish the rules: after changing them, paste the file into the
 Firebase console, under Firestore Database, Rules.
 
-The first visit after this was published copies the 2026 list from the old `movies` collection. Once that has
-happened, `moveFirstYear`, `firstList` and the last rule can go.
+The first visit after this was published copies the list from `years/2026/movies` to "Christmas 2026". Once
+that has happened, the last rule and the copying in `makeFirstList` can go.

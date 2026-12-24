@@ -3,8 +3,10 @@
 export type Movie = { id: string; title: string }
 export type Game = { movies: Movie[]; out: string[] } // out: ids, in the order they were knocked out
 
-/** The first year with a wheel. Its list starts from these; later years start empty. */
-export const FIRST_YEAR = 2026
+export type List = { id: string; name: string }
+
+/** The list the wheel started with, holding the movies below. */
+export const FIRST_LIST: List = { id: 'l2026', name: 'Christmas 2026' }
 
 const TITLES = [
   'The Grinch',
@@ -44,17 +46,19 @@ export const undo = (g: Game): Game => ({ ...g, out: g.out.slice(0, -1) })
 
 export const restart = (g: Game): Game => ({ ...g, out: [] })
 
+const tidy = (text: string, longest: number) => text.trim().replace(/\s+/g, ' ').slice(0, longest)
+
 /** A title fit for the list, or null if it is blank or already there (other than on the movie `id`). */
 const cleanTitle = (g: Game, raw: string, id?: string) => {
-  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 60)
+  const title = tidy(raw, 60)
   return !title || g.movies.some((m) => m.id !== id && m.title.toLowerCase() === title.toLowerCase()) ? null : title
 }
 
-const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`
+const newId = (kind: 'c' | 'l') => `${kind}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`
 
 export const addMovie = (g: Game, raw: string): Game => {
   const title = cleanTitle(g, raw)
-  return title ? { ...g, movies: [...g.movies, { id: newId(), title }] } : g
+  return title ? { ...g, movies: [...g.movies, { id: newId('c'), title }] } : g
 }
 
 export const renameMovie = (g: Game, id: string, raw: string): Game => {
@@ -76,19 +80,13 @@ export const applyShared = (g: Game, movies: Movie[]): Game => {
   return { movies, out: out.length < movies.length ? out : [] }
 }
 
-/**
- * The first year's list, from how it was stored before there was one per year: only the movies people
- * added, and the ids of the original ones they removed.
- */
-export const firstList = (old: { id: string; title?: unknown; at?: unknown; removed?: unknown }[]) => {
-  const originals = newGame().movies.filter((m) => !old.some((o) => o.id === m.id && o.removed === true))
-  const added = old.flatMap(({ id, title, at }) => (typeof title === 'string' ? [{ id, title, at: Number(at) || 0 }] : []))
-  const titles = new Set<string>()
-  return [...originals.map((m, i) => ({ ...m, at: i })), ...added.sort((a, b) => a.at - b.at)].filter((m) => {
-    const key = m.title.toLowerCase()
-    return !titles.has(key) && titles.add(key)
-  })
+/** A name fit for a list, or null if it is blank or another list has it. */
+export const cleanName = (lists: List[], raw: string, id?: string) => {
+  const name = tidy(raw, 40)
+  return !name || lists.some((l) => l.id !== id && l.name.toLowerCase() === name.toLowerCase()) ? null : name
 }
+
+export const newList = (name: string): List => ({ id: newId('l'), name })
 
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
 export const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
@@ -121,17 +119,19 @@ export const targetAngle = (from: number, index: number, n: number, turns: numbe
   return from + turns * 360 + mod(-spot - from, 360)
 }
 
-const OLD_KEY = 'christmas-wheel-v1' // from before there was a list per year
-const keyOf = (year: number) => `christmas-wheel-${year}`
-const YEARS_KEY = 'christmas-wheel-years'
+const keyOf = (list: string) => `christmas-wheel-${list}`
+const OLD_KEY = 'christmas-wheel-2026' // the first list's, from before lists had names
+const LISTS_KEY = 'christmas-wheel-lists'
+const PICKED_KEY = 'christmas-wheel-picked'
 const CHEAT_KEY = 'christmas-wheel-cheat'
 
-/** The list and game this device last had for a year. */
-export const load = (year: number): Game => {
-  const fresh = year === FIRST_YEAR ? newGame() : { movies: [], out: [] }
+/** The movies and game this device last had for a list. */
+export const load = (list: string): Game => {
+  const first = list === FIRST_LIST.id
+  const fresh = first ? newGame() : { movies: [], out: [] }
   try {
-    const old = year === FIRST_YEAR ? localStorage.getItem(OLD_KEY) : null
-    const g = JSON.parse(localStorage.getItem(keyOf(year)) ?? old ?? '') as Game
+    const old = first ? localStorage.getItem(OLD_KEY) : null
+    const g = JSON.parse(localStorage.getItem(keyOf(list)) ?? old ?? '') as Game
     const ok =
       Array.isArray(g.movies) &&
       g.movies.every((m) => typeof m?.id === 'string' && typeof m?.title === 'string') &&
@@ -143,19 +143,37 @@ export const load = (year: number): Game => {
   }
 }
 
-/** The years this device knows to have a list, oldest first. */
-export const loadYears = (): number[] => {
+/** The lists this device knows of, oldest first. */
+export const loadLists = (): List[] => {
   try {
-    const years = JSON.parse(localStorage.getItem(YEARS_KEY) ?? '')
-    return Array.isArray(years) && years.length && years.every(Number.isInteger) ? years : [FIRST_YEAR]
+    const lists = JSON.parse(localStorage.getItem(LISTS_KEY) ?? '') as List[]
+    const ok = Array.isArray(lists) && lists.length > 0 && lists.every((l) => typeof l?.id === 'string' && typeof l?.name === 'string')
+    return ok ? lists : [FIRST_LIST]
   } catch {
-    return [FIRST_YEAR]
+    return [FIRST_LIST]
   }
 }
 
-export const saveYears = (years: number[]) => {
+export const saveLists = (lists: List[]) => {
   try {
-    localStorage.setItem(YEARS_KEY, JSON.stringify(years))
+    localStorage.setItem(LISTS_KEY, JSON.stringify(lists))
+  } catch {
+    // Private mode: nothing to remember.
+  }
+}
+
+/** The id of the list last picked or played on this device. */
+export const loadPicked = () => {
+  try {
+    return localStorage.getItem(PICKED_KEY)
+  } catch {
+    return null
+  }
+}
+
+export const savePicked = (list: string) => {
+  try {
+    localStorage.setItem(PICKED_KEY, list)
   } catch {
     // Private mode: nothing to remember.
   }
@@ -178,9 +196,9 @@ export const saveCheat = (on: boolean) => {
   }
 }
 
-export const save = (year: number, g: Game) => {
+export const save = (list: string, g: Game) => {
   try {
-    localStorage.setItem(keyOf(year), JSON.stringify(g))
+    localStorage.setItem(keyOf(list), JSON.stringify(g))
   } catch {
     // Private mode: the game still works, it just isn't remembered.
   }

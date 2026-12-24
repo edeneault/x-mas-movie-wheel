@@ -36,7 +36,7 @@ h1 { font: 400 clamp(22px, 2.2vw, 36px)/1.1 Limelight, Georgia, serif; color: #f
 .tools button:disabled { opacity: 1; color: #9db5a9; border-color: #4c6b5d; }
 
 .list { background: var(--ground); padding: 8px clamp(16px, 7vw, 150px) 64px clamp(16px, 5vw, 100px); }
-h2 { font: 400 30px/1.1 Limelight, Georgia, serif; margin-bottom: 16px; color: #9c1220; }
+h2 { overflow-wrap: anywhere; font: 400 30px/1.1 Limelight, Georgia, serif; margin-bottom: 16px; color: #9c1220; }
 ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px 14px; }
 li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 54px; padding: 6px 16px; border-radius: 12px; background: #fff; box-shadow: 0 2px 0 #cfdaf0; font-weight: 600; }
 li small { flex: none; font-size: 14px; font-weight: 600; color: #0f6043; }
@@ -51,8 +51,11 @@ ul.editing { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1
 .edit { flex: none; display: flex; gap: 8px; margin-right: -6px; }
 .rename { flex: 1; flex-wrap: nowrap; margin: 0 -6px 0 -10px; }
 .rename input { flex: 1; }
-.years { display: block; margin-bottom: 16px; }
-select { font: inherit; min-height: 44px; margin-left: 6px; padding: 0 10px; border: 1.5px solid #9c1220; border-radius: 10px; background: #fff; color: #9c1220; }
+.lists { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.naming label { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.naming [type=checkbox] { flex: none; width: 22px; min-height: 22px; margin: 0; accent-color: #9c1220; }
+.naming p { flex: 1 0 100%; }
+select { font: inherit; min-height: 44px; max-width: 100%; padding: 0 10px; border: 1.5px solid #9c1220; border-radius: 10px; background: #fff; color: #9c1220; }
 form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .where { margin-bottom: 14px; }
 input { flex: 1 1 220px; max-width: 420px; font-size: 17px; border: 1.5px solid #9c1220; background: #fff; color: #2a1118; padding: 0 14px; }

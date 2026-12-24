@@ -1,7 +1,7 @@
-// The movie lists everyone shares, in Firestore: years/2026/movies/{id}, one list per year.
+// The movie lists everyone shares, in Firestore: lists/{id} holds a name, lists/{id}/movies its movies.
 // Knocked-out movies and cheat mode are never shared.
 import type { Firestore } from 'firebase/firestore'
-import { FIRST_YEAR, firstList, type Movie } from './game'
+import { FIRST_LIST, newGame, type List, type Movie } from './game'
 import { firebaseConfig } from './firebase-config'
 
 export const canShare = firebaseConfig !== null
@@ -22,41 +22,49 @@ const open = async () => {
   return { fs, db }
 }
 
-/** Fills the first year from the list as it was stored before there was one per year. */
-const moveFirstYear = async (fs: typeof import('firebase/firestore'), db: Firestore) => {
-  const old = await fs.getDocsFromServer(fs.collection(db, 'movies'))
-  const batch = fs.writeBatch(db)
-  // The rules refuse a second creation, and with it the whole batch, so this can only happen once.
-  batch.set(fs.doc(db, 'years', String(FIRST_YEAR)), { at: Date.now() })
-  for (const { id, title, at } of firstList(old.docs.map((d) => ({ id: d.id, ...d.data() }))))
-    batch.set(fs.doc(db, 'years', String(FIRST_YEAR), 'movies', id), { title, at })
-  await batch.commit()
+/** Makes the first list, from the 2026 list as it was stored before lists had names. */
+const makeFirstList = async (fs: typeof import('firebase/firestore'), db: Firestore) => {
+  const old = await fs.getDocsFromServer(fs.collection(db, 'years', '2026', 'movies'))
+  const movies = old.empty
+    ? newGame().movies.map(({ id, title }, at) => ({ id, title, at }))
+    : old.docs.map((d) => ({ id: d.id, title: String(d.data().title), at: Number(d.data().at) }))
+  const list = fs.doc(db, 'lists', FIRST_LIST.id)
+  // A transaction, so that two devices opening the page at once make it only once.
+  await fs.runTransaction(db, async (t) => {
+    if ((await t.get(list)).exists()) return
+    t.set(list, { name: FIRST_LIST.name, at: Date.now() })
+    movies.forEach(({ id, title, at }) => t.set(fs.doc(list, 'movies', id), { title, at }))
+  })
 }
 
 /** Connects to the database. The page works without it. */
 export const connect = async () => {
   const { fs, db } = await open()
-  const movies = (year: number) => fs.collection(db, 'years', String(year), 'movies')
+  const listDoc = (list: string) => fs.doc(db, 'lists', list)
+  const movies = (list: string) => fs.collection(db, 'lists', list, 'movies')
 
   return {
-    /** Calls onYears with the years that have a list, now and at every change. */
-    watchYears: (onYears: (years: number[]) => void) =>
-      fs.onSnapshot(
-        fs.collection(db, 'years'),
-        { includeMetadataChanges: true },
-        (snapshot) => {
-          if (snapshot.metadata.fromCache) return
-          if (snapshot.empty) moveFirstYear(fs, db).catch(warn)
-          else onYears(snapshot.docs.map((d) => Number(d.id)).sort())
-        },
-        warn,
-      ),
-
-    /** Calls onMovies with a year's list, now and at every change. */
-    watchMovies: (year: number, onMovies: (movies: Movie[]) => void) => {
+    /** Calls onLists with every list, oldest first, now and at every change. */
+    watchLists: (onLists: (lists: List[]) => void) => {
       let reached = false
       return fs.onSnapshot(
-        fs.query(movies(year), fs.orderBy('at'), fs.limit(200)),
+        fs.query(fs.collection(db, 'lists'), fs.orderBy('at'), fs.limit(100)),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          reached ||= !snapshot.metadata.fromCache
+          if (!reached) return
+          if (snapshot.empty) makeFirstList(fs, db).catch(warn)
+          else onLists(snapshot.docs.map((d) => ({ id: d.id, name: String(d.data().name) })))
+        },
+        warn,
+      )
+    },
+
+    /** Calls onMovies with a list's movies, now and at every change. */
+    watchMovies: (list: string, onMovies: (movies: Movie[]) => void) => {
+      let reached = false
+      return fs.onSnapshot(
+        fs.query(movies(list), fs.orderBy('at'), fs.limit(200)),
         { includeMetadataChanges: true },
         (snapshot) => {
           // Until the server has answered, the list this page saved is the better one.
@@ -67,12 +75,25 @@ export const connect = async () => {
       )
     },
 
-    startYear: (year: number) => void fs.setDoc(fs.doc(db, 'years', String(year)), { at: Date.now() }).catch(warn),
-    add: (year: number, { id, title }: Movie) => void fs.setDoc(fs.doc(movies(year), id), { title, at: Date.now() }).catch(warn),
-    rename: (year: number, id: string, title: string) => void fs.updateDoc(fs.doc(movies(year), id), { title }).catch(warn),
-    remove: (year: number, ids: string[]) => {
+    createList: ({ id, name }: List, copied: Movie[]) => {
       const batch = fs.writeBatch(db)
-      ids.forEach((id) => batch.delete(fs.doc(movies(year), id)))
+      batch.set(listDoc(id), { name, at: Date.now() })
+      copied.forEach((m, at) => batch.set(fs.doc(movies(id), m.id), { title: m.title, at }))
+      void batch.commit().catch(warn)
+    },
+    renameList: (list: string, name: string) => void fs.updateDoc(listDoc(list), { name }).catch(warn),
+    deleteList: (list: string, ids: string[]) => {
+      const batch = fs.writeBatch(db)
+      ids.forEach((id) => batch.delete(fs.doc(movies(list), id)))
+      batch.delete(listDoc(list))
+      void batch.commit().catch(warn)
+    },
+
+    add: (list: string, { id, title }: Movie) => void fs.setDoc(fs.doc(movies(list), id), { title, at: Date.now() }).catch(warn),
+    rename: (list: string, id: string, title: string) => void fs.updateDoc(fs.doc(movies(list), id), { title }).catch(warn),
+    remove: (list: string, ids: string[]) => {
+      const batch = fs.writeBatch(db)
+      ids.forEach((id) => batch.delete(fs.doc(movies(list), id)))
       void batch.commit().catch(warn)
     },
   }
