@@ -60,10 +60,11 @@ type Props = {
   won: boolean
   /** Shown only as a slightly golden star, so nobody else notices. */
   cheat: boolean
+  onStarTap: () => void
   discRef: Ref<SVGGElement>
 }
 
-export function Wheel({ movies, all, leaving, spinning, won, cheat, discRef }: Props) {
+export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, discRef }: Props) {
   const weight = (m: Movie) => (m.id === leaving?.id ? leaving.size : 1)
   const total = movies.reduce((sum, m) => sum + weight(m), 0)
   let start = 0
@@ -122,16 +123,18 @@ export function Wheel({ movies, all, leaving, spinning, won, cheat, discRef }: P
           <circle className={i % 2 ? 'bulb odd' : 'bulb'} r="5.5" fill="#fffdf2" />
         </g>
       ))}
-      <circle r="50" fill="#5c0a15" />
-      <circle r="45" fill="#f0b23c" />
-      <path
-        d={`M${Array.from({ length: 10 }, (_, i) => at(i * 36 - 90, i % 2 ? 15 : 36)).join('L')}Z`}
-        className="star"
-        fill={cheat ? '#ffe08a' : '#fff8ea'}
-        stroke="#c98a1c"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
+      <g className="hub" onPointerDown={onStarTap}>
+        <circle r="50" fill="#5c0a15" />
+        <circle r="45" fill="#f0b23c" />
+        <path
+          d={`M${Array.from({ length: 10 }, (_, i) => at(i * 36 - 90, i % 2 ? 15 : 36)).join('L')}Z`}
+          className="star"
+          fill={cheat ? '#ffe08a' : '#fff8ea'}
+          stroke="#c98a1c"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      </g>
       <path d="M252 0L318 -25Q327 0 318 25Z" fill="#fff8ea" stroke="#5c0a15" strokeWidth="5" strokeLinejoin="round" />
     </svg>
   )

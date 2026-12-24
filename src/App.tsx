@@ -39,13 +39,14 @@ export function App() {
   const [title, setTitle] = useState('')
   const disc = useRef<SVGGElement>(null)
   const angle = useRef(0)
+  const taps = useRef<number[]>([])
   const mutedRef = useRef(muted)
   mutedRef.current = muted
 
   useEffect(() => save(game), [game])
   useEffect(() => saveCheat(cheat), [cheat])
 
-  // Shift+W turns cheat mode on. Start over (or Play again) turns it off.
+  // Shift+W, or three quick taps on the star, turns cheat mode on. Start over (or Play again) turns it off.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
@@ -54,6 +55,12 @@ export function App() {
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [])
+
+  const tapStar = () => {
+    const now = Date.now()
+    taps.current = [...taps.current.filter((t) => now - t < 1000), now]
+    if (taps.current.length >= 3) setCheat(true)
+  }
 
   const startOver = () => {
     setGame(restart)
@@ -130,7 +137,7 @@ export function App() {
       </div>
       <main>
         <section className="stage">
-          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} cheat={cheat} discRef={disc} />
+          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} cheat={cheat} onStarTap={tapStar} discRef={disc} />
         </section>
 
         <section className="side">

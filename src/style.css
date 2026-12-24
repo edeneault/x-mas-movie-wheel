@@ -13,6 +13,8 @@ main::before { content: ''; position: absolute; inset: 0 0 auto; height: 100%; b
 .stage { padding: 24px 0 24px clamp(16px, 4vw, 72px); display: grid; justify-items: center; }
 .wheel { display: block; width: 100%; max-width: min(1100px, calc(100vh - 110px)); }
 .wheel text { font-family: 'Figtree Variable', system-ui, sans-serif; font-weight: 750; }
+/* No double-tap zoom, tap flash or text selection to give the star away. */
+.hub { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .bulb.odd { opacity: .35; }
 .spinning .bulb, .won .bulb { animation: blink .5s steps(1) infinite; }
 .spinning .bulb.odd, .won .bulb.odd { animation-delay: -.25s; }
