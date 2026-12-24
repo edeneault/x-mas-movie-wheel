@@ -2,17 +2,12 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   addMovie, knockOut, load, loadCheat, newGame, pickNext, random, remaining, removeMovie, restart, save, saveCheat, sliceAt, targetAngle, undo, winner,
 } from './game'
-import { outSound, tick, unlock, winSound } from './sound'
+import { Reveal } from './Reveal'
+import { outSound, tick, unlock } from './sound'
+import { Snow } from './Snow'
 import { Wheel } from './Wheel'
 
 type Phase = 'ready' | 'spinning' | 'leaving'
-
-const FLAKES = Array.from({ length: 36 }, (_, i) => ({
-  left: `${(i * 37.7) % 100}%`,
-  width: 5 + ((i * 7) % 9),
-  animationDuration: `${7 + ((i * 5) % 9)}s`,
-  animationDelay: `${-((i * 3.3) % 16)}s`,
-}))
 
 const size = (title: string) => (title.length > 18 ? 'long' : undefined)
 
@@ -36,6 +31,7 @@ export function App() {
   const [muted, setMuted] = useState(false)
   const [editing, setEditing] = useState(false)
   const [cheat, setCheat] = useState(loadCheat)
+  const [reveal, setReveal] = useState(false)
   const [title, setTitle] = useState('')
   const disc = useRef<SVGGElement>(null)
   const angle = useRef(0)
@@ -46,25 +42,28 @@ export function App() {
   useEffect(() => save(game), [game])
   useEffect(() => saveCheat(cheat), [cheat])
 
-  // Shift+W, or three quick taps on the star, turns cheat mode on. Start over (or Play again) turns it off.
+  // Shift+W, or three quick taps on the middle of the wheel, turns cheat mode on or off. Start over (or Play again) also turns it off.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.shiftKey && e.code === 'KeyW') setCheat(true)
+      if (e.repeat || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.shiftKey && e.code === 'KeyW') setCheat((on) => !on)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  const tapStar = () => {
+  const tapHub = () => {
     const now = Date.now()
     taps.current = [...taps.current.filter((t) => now - t < 1000), now]
-    if (taps.current.length >= 3) setCheat(true)
+    if (taps.current.length < 3) return
+    taps.current = []
+    setCheat((on) => !on)
   }
 
   const startOver = () => {
     setGame(restart)
     setCheat(false)
+    setReveal(false)
   }
 
   const left = remaining(game)
@@ -116,7 +115,7 @@ export function App() {
               setGame((g) => knockOut(g, pick.id))
               setLeaving(null)
               setPhase('ready')
-              if (last && !mutedRef.current) winSound()
+              if (last) setReveal(true)
             },
           )
         }, 1700)
@@ -131,13 +130,12 @@ export function App() {
   }
 
   return (
-    <>
-      <div className={`snow ${won ? 'heavy' : ''}`} aria-hidden="true">
-        {FLAKES.map((f, i) => <i key={i} style={{ ...f, height: f.width }} />)}
-      </div>
-      <main>
+    <main>
+        <div className="hero">
+          <Snow wind={phase === 'spinning' ? 1 : 0} heavy={!!won} />
+          <Snow near wind={phase === 'spinning' ? 1 : 0} heavy={!!won} />
         <section className="stage">
-          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} cheat={cheat} onStarTap={tapStar} discRef={disc} />
+          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} cheat={cheat} onHubTap={tapHub} discRef={disc} />
         </section>
 
         <section className="side">
@@ -180,6 +178,9 @@ export function App() {
           </div>
         </section>
 
+        </div>
+        {reveal && won && <Reveal title={won.title} muted={muted} onClose={() => setReveal(false)} onAgain={startOver} />}
+
         <section className="list">
           <h2>{editing ? 'Edit the movies' : 'The movies'}</h2>
           {editing && (
@@ -205,7 +206,6 @@ export function App() {
             })}
           </ul>
         </section>
-      </main>
-    </>
+    </main>
   )
 }

@@ -54,13 +54,20 @@ export const removeMovie = (g: Game, id: string): Game =>
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
 export const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
 
-const CHEAT_TITLE = 'white chicks'
+const titled = (start: string) => (m: Movie) => m.title.toLowerCase().startsWith(start)
+const isLoser = titled('white chicks')
+const isChampion = titled('guardians of the galaxy')
 
-/** The movie the next spin lands on: a fair draw, unless cheating and White Chicks is still in. */
+/**
+ * The movie the next spin lands on. A fair draw, unless cheating: then White Chicks goes out first,
+ * and Guardians of the Galaxy is never picked, so it wins.
+ */
 export const pickNext = (g: Game, cheat: boolean, r = random()): Movie => {
   const left = remaining(g)
-  const rigged = cheat && left.find((m) => m.title.toLowerCase() === CHEAT_TITLE)
-  return rigged || left[Math.floor(r * left.length)]
+  const loser = cheat && left.find(isLoser)
+  if (loser) return loser
+  const pool = cheat ? left.filter((m) => !isChampion(m)) : left
+  return pool[Math.floor(r * pool.length)]
 }
 
 const mod = (a: number, n: number) => ((a % n) + n) % n

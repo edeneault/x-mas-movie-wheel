@@ -1,5 +1,7 @@
 import type { Ref } from 'react'
 import type { Movie } from './game'
+import wreath from './art/wreath.webp'
+import { Medallion } from './Medallion'
 
 // [slice, text]. An odd count would put two same-coloured slices together, so the last one differs.
 const COLORS = [
@@ -36,12 +38,12 @@ const lines = (title: string) => {
 function Winner({ movie, all }: { movie: Movie; all: Movie[] }) {
   const [fill, ink] = colorOf(movie, all)
   const text = lines(movie.title)
-  const size = Math.min(62, 640 / Math.max(...text.map((t) => t.length)))
+  const size = Math.min(58, 560 / Math.max(...text.map((t) => t.length)))
   return (
     <>
       <circle r={R} fill={fill} />
       {text.map((line, i) => (
-        <text key={line} y={-125 + (i - (text.length - 1) / 2) * size * 1.05} fill={ink} fontSize={size} textAnchor="middle" dominantBaseline="central">
+        <text key={line} y={-150 + (i - (text.length - 1) / 2) * size * 1.05} fill={ink} fontSize={size} textAnchor="middle" dominantBaseline="central">
           {line}
         </text>
       ))}
@@ -58,13 +60,13 @@ type Props = {
   leaving: { id: string; size: number } | null
   spinning: boolean
   won: boolean
-  /** Shown only as a slightly golden star, so nobody else notices. */
+  /** Shown only as a paler ring around the middle, so nobody else notices. */
   cheat: boolean
-  onStarTap: () => void
+  onHubTap: () => void
   discRef: Ref<SVGGElement>
 }
 
-export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, discRef }: Props) {
+export function Wheel({ movies, all, leaving, spinning, won, cheat, onHubTap, discRef }: Props) {
   const weight = (m: Movie) => (m.id === leaving?.id ? leaving.size : 1)
   const total = movies.reduce((sum, m) => sum + weight(m), 0)
   let start = 0
@@ -72,14 +74,30 @@ export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, d
   return (
     <svg
       className={`wheel ${spinning ? 'spinning' : ''} ${won ? 'won' : ''}`}
-      viewBox="-312 -312 640 624"
+      viewBox="-352 -362 704 712"
       role="img"
       aria-label={`Wheel with ${movies.length} ${movies.length === 1 ? 'movie' : 'movies'}`}
     >
-      <circle r="308" fill="#5c0a15" />
-      <circle r="303" fill="#e0a030" />
-      <circle r="299" fill="#f0b23c" />
-      <circle r="276" fill="#5c0a15" />
+      <defs>
+        <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fff0b5" />
+          <stop offset=".3" stopColor="#efb23e" />
+          <stop offset=".55" stopColor="#c98620" />
+          <stop offset=".75" stopColor="#f6cc67" />
+          <stop offset="1" stopColor="#a5661a" />
+        </linearGradient>
+        <radialGradient id="shade">
+          <stop offset=".2" stopColor="#1a0306" stopOpacity=".34" />
+          <stop offset=".45" stopColor="#1a0306" stopOpacity="0" />
+          <stop offset=".88" stopColor="#1a0306" stopOpacity="0" />
+          <stop offset="1" stopColor="#1a0306" stopOpacity=".38" />
+        </radialGradient>
+      </defs>
+      <circle r="318" fill="#04211a" />
+      <image href={wreath} x="-380" y="-380" width="760" height="760" />
+      <circle r="306" fill="#4a0810" />
+      <circle r="302" fill="url(#gold)" />
+      <circle r="275" fill="#4a0810" />
       <g ref={discRef}>
         {won && <Winner movie={movies[0]} all={all} />}
         {!won && movies.map((movie) => {
@@ -89,7 +107,7 @@ export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, d
           const [fill, ink] = colorOf(movie, all)
           const text = lines(movie.title)
           const longest = Math.max(...text.map((t) => t.length))
-          const size = Math.min(movies.length > 8 ? 21 : 26, 330 / longest)
+          const size = Math.min(movies.length > 8 ? 21 : 26, 320 / longest)
           return (
             <g key={movie.id} opacity={movie.id === leaving?.id ? 0.35 + 0.65 * leaving.size : 1}>
               <path
@@ -107,7 +125,7 @@ export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, d
                   dominantBaseline="central"
                 >
                   {text.map((line, i) => (
-                    <tspan key={line} x={R - 14} y={(i - (text.length - 1) / 2) * size * 1.05}>
+                    <tspan key={line} x={R - 17} y={(i - (text.length - 1) / 2) * size * 1.05}>
                       {line}
                     </tspan>
                   ))}
@@ -117,25 +135,19 @@ export function Wheel({ movies, all, leaving, spinning, won, cheat, onStarTap, d
           )
         })}
       </g>
+      <circle r={R} fill="url(#shade)" pointerEvents="none" />
       {BULBS.map((deg, i) => (
         <g key={deg} transform={`rotate(${deg + 6}) translate(287.5)`}>
-          <circle r="7.5" fill="#b87716" />
+          <circle r="7.5" fill="#8a5312" />
           <circle className={i % 2 ? 'bulb odd' : 'bulb'} r="5.5" fill="#fffdf2" />
         </g>
       ))}
-      <g className="hub" onPointerDown={onStarTap}>
-        <circle r="50" fill="#5c0a15" />
-        <circle r="45" fill="#f0b23c" />
-        <path
-          d={`M${Array.from({ length: 10 }, (_, i) => at(i * 36 - 90, i % 2 ? 15 : 36)).join('L')}Z`}
-          className="star"
-          fill={cheat ? '#ffe08a' : '#fff8ea'}
-          stroke="#c98a1c"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+      <g className="hub" onPointerDown={onHubTap}>
+        <circle r="69" fill="#4a0810" />
+        <circle className="ring" r="64" fill={cheat ? '#fff8dc' : 'url(#gold)'} />
+        <Medallion />
       </g>
-      <path d="M252 0L318 -25Q327 0 318 25Z" fill="#fff8ea" stroke="#5c0a15" strokeWidth="5" strokeLinejoin="round" />
+      <path d="M262 0L326 -30Q338 0 326 30Z" fill="#fff8ea" stroke="#9c1220" strokeWidth="5" strokeLinejoin="round" />
     </svg>
   )
 }

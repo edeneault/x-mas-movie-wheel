@@ -11,3 +11,6 @@ npm run build    # writes dist/, which any static host can serve at any path
 ```
 
 The movies are in `src/game.ts`. "Edit movies" in the app changes them for that browser only.
+
+The background is [a snowy forest path](https://unsplash.com/photos/snowy-forest-path-illuminated-by-warm-string-lights-4IXCwCaj1gY)
+by Vitalijs Barilo on Unsplash (Unsplash License). The wreath is drawn by `art/paint.js`; `node art/render.mjs` redraws it.
