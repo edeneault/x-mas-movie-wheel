@@ -1,8 +1,11 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
-  addMovie, knockOut, load, loadCheat, newGame, pickNext, random, remaining, removeMovie, restart, save, saveCheat, sliceAt, targetAngle, undo, winner,
+  addMovie, applyShared, knockOut, load, loadCheat, loadSeen, newGame, pickNext, random, remaining, removeMovie, restart, save, saveCheat, saveSeen, sliceAt,
+  targetAngle, undo, unshared, winner,
+  type SharedList,
 } from './game'
 import { Reveal } from './Reveal'
+import { canShare, connect, type Shared } from './shared'
 import { outSound, tick, unlock } from './sound'
 import { Snow } from './Snow'
 import { Wheel } from './Wheel'
@@ -32,6 +35,9 @@ export function App() {
   const [editing, setEditing] = useState(false)
   const [cheat, setCheat] = useState(loadCheat)
   const [reveal, setReveal] = useState(false)
+  const [list, setList] = useState<SharedList | null>(null)
+  const [sure, setSure] = useState(false)
+  const shared = useRef<Shared | null>(null)
   const [title, setTitle] = useState('')
   const disc = useRef<SVGGElement>(null)
   const angle = useRef(0)
@@ -82,6 +88,23 @@ export function App() {
     if (won) turnTo(0)
   }, [won])
 
+  useEffect(() => {
+    if (!canShare) return
+    connect(setList).then(
+      (s) => (shared.current = s),
+      (e) => console.warn('Shared list:', e),
+    )
+  }, [])
+
+  // Changes from other devices wait for a spin or a win to finish, so the wheel never shifts mid-turn.
+  useEffect(() => {
+    if (!list || busy || won) return
+    const seen = loadSeen()
+    unshared(game, list, seen).forEach((m) => shared.current?.add(m))
+    setGame((g) => applyShared(g, list, seen))
+    saveSeen([...new Set([...seen, ...list.added.map((m) => m.id)])].slice(-500))
+  }, [list, busy, won])
+
   const spin = () => {
     if (busy || left.length < 2) return
     unlock()
@@ -125,8 +148,23 @@ export function App() {
 
   const add = (e: FormEvent) => {
     e.preventDefault()
-    setGame((g) => addMovie(g, title))
+    const next = addMovie(game, title)
+    if (next !== game) shared.current?.add(next.movies.at(-1)!)
+    setGame(next)
     setTitle('')
+  }
+
+  const remove = (id: string) => {
+    const next = removeMovie(game, id)
+    if (next !== game) shared.current?.remove(id)
+    setGame(next)
+  }
+
+  const restoreOriginals = () => {
+    if (list && !sure) return setSure(true)
+    shared.current?.restore()
+    setGame(newGame())
+    setSure(false)
   }
 
   return (
@@ -187,9 +225,10 @@ export function App() {
             <form onSubmit={add}>
               <input id="movie" aria-label="Movie to add" placeholder="Add a movie" maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} />
               <button>Add</button>
-              <button type="button" onClick={() => setGame(newGame())}>Restore the original 15</button>
+              <button type="button" onClick={restoreOriginals} onBlur={() => setSure(false)}>{sure ? "Remove everyone's changes?" : 'Restore the original list'}</button>
             </form>
           )}
+          {editing && <p className="where">{list ? 'Changes show up on every device.' : 'Changes are saved on this device only.'}</p>}
           <ul>
             {game.movies.map((m) => {
               const place = game.out.indexOf(m.id) + 1
@@ -197,7 +236,7 @@ export function App() {
                 <li key={m.id} className={place ? 'out' : m.id === won?.id ? 'winner' : ''}>
                   <span>{m.title}</span>
                   {editing ? (
-                    <button aria-label={`Remove ${m.title}`} disabled={!place && left.length <= 2} onClick={() => setGame((g) => removeMovie(g, m.id))}>Remove</button>
+                    <button aria-label={`Remove ${m.title}`} disabled={!place && left.length <= 2} onClick={() => remove(m.id)}>Remove</button>
                   ) : (
                     <small>{place ? `Out, spin ${place}` : m.id === won?.id ? 'Winner' : 'In'}</small>
                   )}

@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /movies/{id} {
+      allow read, delete: if true;
+      allow create, update: if
+        (id.matches('c[0-9a-z]{8,24}')
+          && request.resource.data.keys().hasOnly(['title', 'at'])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 60
+          && request.resource.data.at is number)
+        || (id.matches('m[0-9]{1,2}')
+          && request.resource.data == {'removed': true});
+    }
+  }
+}
