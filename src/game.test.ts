@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
-import { addMovie, applyShared, firstList, knockOut, newGame, pickNext, remaining, removeMovie, renameMovie, sliceAt, targetAngle, undo, winner } from './game'
+import {
+  FIRST_LIST, addMovie, applyShared, cleanName, knockOut, newGame, newList, pickNext, remaining, removeMovie, renameMovie, sliceAt, targetAngle, undo, winner,
+} from './game'
 
 test('starts with the 16 movies', () => {
   expect(remaining(newGame())).toHaveLength(16)
@@ -80,7 +82,7 @@ test('switched on mid-game, cheat mode still saves Guardians; without it, any mo
   expect(winners.size).toBe(16)
 })
 
-test('a year can start empty, and one movie is not a winner', () => {
+test('a list can start empty, and one movie is not a winner', () => {
   const empty = { movies: [], out: [] }
   expect(winner(empty)).toBeNull()
   const one = addMovie(empty, 'Gremlins')
@@ -109,16 +111,13 @@ test('the shared list replaces this one and keeps the game going', () => {
   expect(applyShared(g, [])).toEqual({ movies: [], out: [] })
 })
 
-test('the first list per year is the old shared one, without duplicates', () => {
-  expect(firstList([]).map(({ id, title }) => ({ id, title }))).toEqual(newGame().movies)
-  const list = firstList([
-    { id: 'cb', title: 'Krampus', at: 200 },
-    { id: 'ca', title: 'Gremlins', at: 100 },
-    { id: 'cc', title: 'elf', at: 300 },
-    { id: 'm2', removed: true },
-  ])
-  expect(list.map((m) => m.id)).not.toContain('m2')
-  expect(list).toHaveLength(17)
-  expect(list.slice(-2).map((m) => m.title)).toEqual(['Gremlins', 'Krampus'])
-  expect(list.map((m) => m.at)).toEqual([...list.map((m) => m.at)].sort((a, b) => a - b))
+test('list names are tidied, and no two are the same', () => {
+  const kids = newList('Kids')
+  expect(kids.id).toMatch(/^l[0-9a-z]{1,24}$/)
+  const lists = [FIRST_LIST, kids]
+  expect(cleanName(lists, '  New   Year ')).toBe('New Year')
+  expect(cleanName(lists, 'x'.repeat(50))).toHaveLength(40)
+  expect(cleanName(lists, ' ')).toBeNull()
+  expect(cleanName(lists, 'KIDS')).toBeNull()
+  expect(cleanName(lists, 'KIDS', kids.id)).toBe('KIDS')
 })

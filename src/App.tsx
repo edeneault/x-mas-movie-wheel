@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
-  addMovie, applyShared, canRemove, knockOut, load, loadCheat, loadYears, pickNext, random, remaining, removeMovie, renameMovie, restart, save, saveCheat,
-  saveYears, sliceAt, targetAngle, undo, winner,
-  type Movie,
+  addMovie, applyShared, canRemove, cleanName, knockOut, load, loadCheat, loadLists, loadPicked, newList, pickNext, random, remaining, removeMovie, renameMovie,
+  restart, save, saveCheat, saveLists, savePicked, sliceAt, targetAngle, undo, winner,
+  type List, type Movie,
 } from './game'
 import { Reveal } from './Reveal'
 import { canShare, connect, type Shared } from './shared'
@@ -27,26 +27,32 @@ const animate = (ms: number, draw: (p: number) => void, done: () => void) => {
   requestAnimationFrame(frame)
 }
 
-/** Keeps track of the years and shows the wheel for one of them, the newest unless another is picked. */
-export function App() {
-  const [years, setYears] = useState(loadYears)
-  const [year, setYear] = useState(() => years.at(-1)!)
-  const [started, setStarted] = useState(false)
-  const [shared] = useState(() => (canShare ? connect() : null))
+/** The list to show: the one wanted if it still exists, or else the newest. */
+const choose = (lists: List[], wanted: string | null) => lists.find((l) => l.id === wanted) ?? lists.at(-1)!
 
-  useEffect(() => saveYears(years), [years])
+/** Keeps track of the lists and shows the wheel for one of them. */
+export function App() {
+  const [lists, setLists] = useState(loadLists)
+  const [current, setCurrent] = useState(() => choose(lists, loadPicked()).id)
+  const [known, setKnown] = useState(false) // whether the database has said which lists there are
+  const [created, setCreated] = useState<string | null>(null)
+  const [shared] = useState(() => (canShare ? connect() : null))
+  const list = choose(lists, current)
+
+  useEffect(() => saveLists(lists), [lists])
 
   useEffect(() => {
-    if (!shared) return
     let first = true
     let stop = () => {}
-    shared.then(
+    shared?.then(
       (s) => {
-        stop = s.watchYears((found) => {
-          setYears(found)
-          // Later on, a year started elsewhere only joins the menu, so it never interrupts a game.
-          if (first) setYear(found.at(-1)!)
+        stop = s.watchLists((found) => {
+          setLists(found)
+          // Later on, a list made elsewhere only joins the menu, so it never interrupts a game.
+          if (first) setCurrent(choose(found, loadPicked()).id)
+          else setCurrent((now) => choose(found, now).id)
           first = false
+          setKnown(true)
         })
       },
       (e) => console.warn('Shared list:', e),
@@ -54,50 +60,85 @@ export function App() {
     return () => stop()
   }, [shared])
 
-  const pickYear = (next: number) => {
-    setYear(next)
-    setStarted(false)
+  const send = (change: (s: Shared) => void) => void shared?.then(change, () => {})
+
+  const pick = (id: string) => {
+    setCurrent(id)
+    setCreated(null)
+    savePicked(id)
   }
 
-  const startYear = (next: number) => {
-    shared?.then((s) => s.startYear(next))
-    setYears([...years, next])
-    setYear(next)
-    setStarted(true)
+  const create = (name: string, movies: Movie[]) => {
+    const made = newList(name)
+    save(made.id, { movies, out: [] })
+    send((s) => s.createList(made, movies))
+    setLists([...lists, made])
+    pick(made.id)
+    setCreated(made.id)
   }
 
-  return <YearWheel key={year} year={year} years={years} shared={shared} startEditing={started} onYear={pickYear} onStartYear={startYear} />
+  const rename = (name: string) => {
+    send((s) => s.renameList(list.id, name))
+    setLists(lists.map((l) => (l.id === list.id ? { ...l, name } : l)))
+  }
+
+  const remove = (movies: Movie[]) => {
+    const rest = lists.filter((l) => l.id !== list.id)
+    if (!rest.length) return
+    send((s) => s.deleteList(list.id, movies.map((m) => m.id)))
+    setLists(rest)
+    pick(choose(rest, null).id)
+  }
+
+  return (
+    <ListWheel
+      key={list.id}
+      list={list}
+      lists={lists}
+      shared={shared}
+      known={known}
+      startEditing={created === list.id}
+      onPick={pick}
+      onCreate={create}
+      onRename={rename}
+      onDelete={remove}
+    />
+  )
 }
 
-type YearProps = {
-  year: number
-  years: number[]
+type ListProps = {
+  list: List
+  lists: List[]
   shared: Promise<Shared> | null
+  known: boolean
   startEditing: boolean
-  onYear: (year: number) => void
-  onStartYear: (year: number) => void
+  onPick: (id: string) => void
+  onCreate: (name: string, movies: Movie[]) => void
+  onRename: (name: string) => void
+  onDelete: (movies: Movie[]) => void
 }
 
-function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: YearProps) {
-  const [game, setGame] = useState(() => load(year))
+function ListWheel({ list, lists, shared, known, startEditing, onPick, onCreate, onRename, onDelete }: ListProps) {
+  const [game, setGame] = useState(() => load(list.id))
   const [phase, setPhase] = useState<Phase>('ready')
   const [leaving, setLeaving] = useState<{ id: string; size: number } | null>(null)
   const [muted, setMuted] = useState(false)
   const [editing, setEditing] = useState(startEditing)
   const [cheat, setCheat] = useState(loadCheat)
   const [reveal, setReveal] = useState(false)
-  const [list, setList] = useState<Movie[] | null>(null)
-  const [sure, setSure] = useState<'clear' | 'start' | null>(null)
+  const [latest, setLatest] = useState<Movie[] | null>(null)
+  const [sure, setSure] = useState<'clear' | 'delete' | null>(null)
   const [title, setTitle] = useState('')
   const [renaming, setRenaming] = useState<Movie | null>(null)
   const [taken, setTaken] = useState(false)
+  const [naming, setNaming] = useState<{ what: 'new' | 'rename'; name: string; copy: boolean; taken: boolean } | null>(null)
   const disc = useRef<SVGGElement>(null)
   const angle = useRef(0)
   const taps = useRef<number[]>([])
   const mutedRef = useRef(muted)
   mutedRef.current = muted
 
-  useEffect(() => save(year, game), [year, game])
+  useEffect(() => save(list.id, game), [list.id, game])
   useEffect(() => saveCheat(cheat), [cheat])
 
   // Shift+W, or three quick taps on the middle of the wheel, turns cheat mode on or off. Start over (or Play again) also turns it off.
@@ -141,11 +182,12 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
   }, [won])
 
   useEffect(() => {
+    if (!known) return // the list may not be in the database yet, and would look empty
     let gone = false
     let stop = () => {}
     shared?.then(
       (s) => {
-        if (!gone) stop = s.watchMovies(year, setList)
+        if (!gone) stop = s.watchMovies(list.id, setLatest)
       },
       () => {}, // App has reported it
     )
@@ -153,16 +195,18 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
       gone = true
       stop()
     }
-  }, [shared, year])
+  }, [shared, known, list.id])
 
   // Changes from other devices wait for a spin or a win to finish, so the wheel never shifts mid-turn.
   useEffect(() => {
-    if (list && !busy && !won) setGame((g) => applyShared(g, list))
-  }, [list, busy, won])
+    if (latest && !busy && !won) setGame((g) => applyShared(g, latest))
+  }, [latest, busy, won])
 
   const spin = () => {
     if (busy || left.length < 2) return
     unlock()
+    savePicked(list.id) // so that reloading the page comes back to this game
+    setNaming(null)
     setEditing(false)
     setPhase('spinning')
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -214,7 +258,7 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
     e.preventDefault()
     if (!title.trim()) return
     const next = addMovie(game, title)
-    if (change(next, (s) => s.add(year, next.movies.at(-1)!))) setTitle('')
+    if (change(next, (s) => s.add(list.id, next.movies.at(-1)!))) setTitle('')
   }
 
   const rename = (e: FormEvent) => {
@@ -222,19 +266,28 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
     if (!renaming?.title.trim()) return
     const next = renameMovie(game, renaming.id, renaming.title)
     const clean = next.movies.find((m) => m.id === renaming.id)?.title
-    if (!clean || change(next, (s) => s.rename(year, renaming.id, clean))) setRenaming(null)
+    if (!clean || change(next, (s) => s.rename(list.id, renaming.id, clean))) setRenaming(null)
   }
 
   const clear = () => {
     if (sure !== 'clear') return setSure('clear')
     const ids = game.movies.map((m) => m.id)
-    change({ movies: [], out: [] }, (s) => s.remove(year, ids))
+    change({ movies: [], out: [] }, (s) => s.remove(list.id, ids))
     setSure(null)
   }
 
-  const newest = years.at(-1)!
-  const thisYear = new Date().getFullYear()
-  const start = () => (sure === 'start' ? onStartYear(thisYear) : setSure('start'))
+  const name = (e: FormEvent) => {
+    e.preventDefault()
+    if (!naming?.name.trim()) return
+    const clean = cleanName(lists, naming.name, naming.what === 'rename' ? list.id : undefined)
+    if (!clean) return setNaming({ ...naming, taken: true })
+    if (naming.what === 'new') return onCreate(clean, naming.copy ? game.movies : [])
+    onRename(clean)
+    setNaming(null)
+  }
+
+  const deleteList = () => (sure === 'delete' ? onDelete(game.movies) : setSure('delete'))
+
   const doneEditing = () => {
     setRenaming(null)
     setTaken(false)
@@ -288,7 +341,7 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
           <div className="tools">
             <button onClick={() => setGame(undo)} disabled={busy || !game.out.length}>Undo</button>
             <button onClick={startOver} disabled={busy || !game.out.length}>Start over</button>
-            <button onClick={doneEditing} disabled={busy || year !== newest} aria-expanded={editing}>
+            <button onClick={doneEditing} disabled={busy} aria-expanded={editing}>
               {editing ? 'Done' : 'Edit movies'}
             </button>
             <button onClick={() => setMuted(!muted)} aria-pressed={muted}>{muted ? 'Sound off' : 'Sound on'}</button>
@@ -299,14 +352,46 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
         {reveal && won && <Reveal title={won.title} muted={muted} onClose={() => setReveal(false)} onAgain={startOver} />}
 
         <section className="list">
-          <h2>{editing ? `Edit the ${year} movies` : `The ${year} movies`}</h2>
-          {years.length > 1 && (
-            <label className="years">
-              Show the list from{' '}
-              <select value={year} disabled={busy} onChange={(e) => onYear(Number(e.target.value))}>
-                {[...years].reverse().map((y) => <option key={y}>{y}</option>)}
+          <h2>{editing ? `Edit ${list.name}` : list.name}</h2>
+          <div className="lists">
+            {lists.length > 1 && (
+              <select aria-label="List to show" value={list.id} disabled={busy} onChange={(e) => onPick(e.target.value)}>
+                {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
-            </label>
+            )}
+            <button disabled={busy} onClick={() => setNaming({ what: 'new', name: '', copy: false, taken: false })}>New list</button>
+            {editing && (
+              <>
+                <button onClick={() => setNaming({ what: 'rename', name: list.name, copy: false, taken: false })}>Rename list</button>
+                {lists.length > 1 && (
+                  <button onClick={deleteList} onBlur={() => setSure(null)}>
+                    {sure === 'delete' ? `Delete ${list.name} for everyone?` : 'Delete list'}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          {naming && (
+            <form className="naming" onSubmit={name} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}>
+              <input
+                key={naming.what}
+                autoFocus
+                aria-label={naming.what === 'new' ? 'Name of the new list' : `New name for ${list.name}`}
+                placeholder="Name the list"
+                maxLength={40}
+                value={naming.name}
+                onChange={(e) => setNaming({ ...naming, name: e.target.value, taken: false })}
+              />
+              <button>{naming.what === 'new' ? 'Create' : 'Save'}</button>
+              <button type="button" onClick={() => setNaming(null)}>Cancel</button>
+              {naming.what === 'new' && game.movies.length > 0 && (
+                <label>
+                  <input type="checkbox" checked={naming.copy} onChange={(e) => setNaming({ ...naming, copy: e.target.checked })} />
+                  Start with a copy of these {game.movies.length} movies
+                </label>
+              )}
+              {naming.taken && <p role="alert">Another list already has that name.</p>}
+            </form>
           )}
           {editing && (
             <>
@@ -316,16 +401,11 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
                 <button type="button" onClick={clear} onBlur={() => setSure(null)} disabled={!game.movies.length}>
                   {sure === 'clear' ? `Remove all ${game.movies.length} movies?` : 'Clear the list'}
                 </button>
-                {thisYear > newest && (
-                  <button type="button" onClick={start} onBlur={() => setSure(null)}>
-                    {sure === 'start' ? `Start ${thisYear} with an empty list?` : `Start the ${thisYear} list`}
-                  </button>
-                )}
               </form>
               <p className="where" role="status">
                 {taken
                   ? 'That movie is already on the list.'
-                  : list
+                  : latest
                     ? 'Changes show up on every device.'
                     : shared
                       ? "Can't reach the shared list yet. Changes are saved here and sent when it's back."
@@ -361,7 +441,7 @@ function YearWheel({ year, years, shared, startEditing, onYear, onStartYear }: Y
                       <button
                         aria-label={`Remove ${m.title}`}
                         disabled={!canRemove(game, m.id)}
-                        onClick={() => change(removeMovie(game, m.id), (s) => s.remove(year, [m.id]))}
+                        onClick={() => change(removeMovie(game, m.id), (s) => s.remove(list.id, [m.id]))}
                       >
                         Remove
                       </button>
