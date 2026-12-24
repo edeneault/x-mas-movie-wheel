@@ -19,7 +19,8 @@ const TITLES = [
   'Miracle on 34th Street',
   'The Polar Express',
   'Prancer',
-]
+  'Christmas at the Cabin',
+] // add new ones at the end: ids and saved lists go by position
 
 export const newGame = (): Game => ({
   movies: TITLES.map((title, i) => ({ id: `m${i}`, title })),
@@ -50,6 +51,15 @@ export const removeMovie = (g: Game, id: string): Game =>
   remaining(g).length > 2 || g.out.includes(id)
     ? { movies: g.movies.filter((m) => m.id !== id), out: g.out.filter((o) => o !== id) }
     : g
+
+/** Gives a list saved when there were only `known` original movies the ones added to the originals since. */
+export const addNewOriginals = (g: Game, known: number): Game => {
+  const fresh = newGame().movies.slice(known).filter((n) => !g.movies.some((m) => m.title.toLowerCase() === n.title.toLowerCase()))
+  if (!fresh.length) return g
+  // A finished game keeps its winner; the new movies join at the next start over.
+  const out = winner(g) ? [...fresh.map((m) => m.id), ...g.out] : g.out
+  return { movies: [...g.movies, ...fresh], out }
+}
 
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
 export const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
@@ -87,14 +97,15 @@ const CHEAT_KEY = 'christmas-wheel-cheat'
 
 export const load = (): Game => {
   try {
-    const g = JSON.parse(localStorage.getItem(KEY) ?? '') as Game
+    const g = JSON.parse(localStorage.getItem(KEY) ?? '') as Game & { originals?: number }
     const ok =
       Array.isArray(g.movies) &&
       g.movies.length > 1 &&
       g.movies.every((m) => typeof m?.id === 'string' && typeof m?.title === 'string') &&
       Array.isArray(g.out) &&
       remaining(g).length > 0
-    return ok ? g : newGame()
+    // Lists saved before `originals` was recorded had 15.
+    return ok ? addNewOriginals({ movies: g.movies, out: g.out }, g.originals ?? 15) : newGame()
   } catch {
     return newGame()
   }
@@ -119,7 +130,7 @@ export const saveCheat = (on: boolean) => {
 
 export const save = (g: Game) => {
   try {
-    localStorage.setItem(KEY, JSON.stringify(g))
+    localStorage.setItem(KEY, JSON.stringify({ ...g, originals: TITLES.length }))
   } catch {
     // Private mode: the game still works, it just isn't remembered.
   }

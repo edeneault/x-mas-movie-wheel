@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { addMovie, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, winner } from './game'
+import { addMovie, addNewOriginals, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, winner } from './game'
 
-test('starts with the 15 movies', () => {
-  expect(remaining(newGame())).toHaveLength(15)
+test('starts with the 16 movies', () => {
+  expect(remaining(newGame())).toHaveLength(16)
 })
 
 test('a target angle always stops on the chosen slice, moving forward', () => {
@@ -16,13 +16,13 @@ test('a target angle always stops on the chosen slice, moving forward', () => {
         }
 })
 
-test('14 spins leave one winner, and no movie goes out twice', () => {
+test('15 spins leave one winner, and no movie goes out twice', () => {
   let g = newGame()
-  for (let spin = 0; spin < 14; spin++) {
+  for (let spin = 0; spin < 15; spin++) {
     expect(winner(g)).toBeNull()
     g = knockOut(g, remaining(g)[spin % remaining(g).length].id)
   }
-  expect(new Set(g.out).size).toBe(14)
+  expect(new Set(g.out).size).toBe(15)
   expect(winner(g)).not.toBeNull()
   expect(knockOut(g, winner(g)!.id)).toBe(g)
 })
@@ -36,7 +36,7 @@ test('adding ignores blanks and duplicates; removing keeps two in play', () => {
   const g = newGame()
   expect(addMovie(g, '  ')).toBe(g)
   expect(addMovie(g, 'elf')).toBe(g)
-  expect(remaining(addMovie(g, 'Gremlins'))).toHaveLength(16)
+  expect(remaining(addMovie(g, 'Gremlins'))).toHaveLength(17)
   let h = g
   for (const m of g.movies) h = removeMovie(h, m.id)
   expect(remaining(h)).toHaveLength(2)
@@ -47,7 +47,7 @@ test('cheat mode always picks White Chicks while it is in', () => {
   for (const r of [0, 0.3, 0.999]) expect(pickNext(g, true, r).title).toBe('White Chicks')
   const after = knockOut(g, pickNext(g, true).id)
   expect(pickNext(after, true, 0).title).toBe('The Grinch')
-  expect(pickNext(after, true, 0.999).title).toBe('Prancer')
+  expect(pickNext(after, true, 0.999).title).toBe('Christmas at the Cabin')
   expect(pickNext(undo(after), true, 0).title).toBe('White Chicks')
   expect(pickNext(g, false, 0).title).toBe('The Grinch')
 })
@@ -74,5 +74,17 @@ test('switched on mid-game, cheat mode still saves Guardians; without it, any mo
     while (!winner(g)) g = knockOut(g, pickNext(g, false).id)
     winners.add(winner(g)!.id)
   }
-  expect(winners.size).toBe(15)
+  expect(winners.size).toBe(16)
+})
+
+test('a list saved with 15 originals gains the new one, keeping its game', () => {
+  const old = { movies: newGame().movies.slice(0, 15), out: ['m0', 'm3'] }
+  const g = addNewOriginals(old, 15)
+  expect(g.movies.at(-1)).toEqual({ id: 'm15', title: 'Christmas at the Cabin' })
+  expect(g.out).toEqual(old.out)
+  expect(addNewOriginals(old, 16)).toBe(old) // removed by hand since: stays removed
+  const typed = addMovie(old, 'christmas at the cabin')
+  expect(addNewOriginals(typed, 15)).toBe(typed)
+  const done = { ...old, out: old.movies.slice(1).map((m) => m.id) }
+  expect(winner(addNewOriginals(done, 15))!.id).toBe('m0')
 })

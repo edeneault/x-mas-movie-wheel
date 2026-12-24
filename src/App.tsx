@@ -187,7 +187,7 @@ export function App() {
             <form onSubmit={add}>
               <input id="movie" aria-label="Movie to add" placeholder="Add a movie" maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} />
               <button>Add</button>
-              <button type="button" onClick={() => setGame(newGame())}>Restore the original 15</button>
+              <button type="button" onClick={() => setGame(newGame())}>Restore the original list</button>
             </form>
           )}
           <ul>
