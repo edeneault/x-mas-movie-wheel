@@ -54,6 +54,15 @@ export const removeMovie = (g: Game, id: string): Game =>
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
 export const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
 
+const CHEAT_TITLE = 'white chicks'
+
+/** The movie the next spin lands on: a fair draw, unless cheating and White Chicks is still in. */
+export const pickNext = (g: Game, cheat: boolean, r = random()): Movie => {
+  const left = remaining(g)
+  const rigged = cheat && left.find((m) => m.title.toLowerCase() === CHEAT_TITLE)
+  return rigged || left[Math.floor(r * left.length)]
+}
+
 const mod = (a: number, n: number) => ((a % n) + n) % n
 
 /** Which of n equal slices sits under the pointer (3 o'clock) once the wheel has turned by `angle`. */
@@ -67,6 +76,7 @@ export const targetAngle = (from: number, index: number, n: number, turns: numbe
 }
 
 const KEY = 'christmas-wheel-v1'
+const CHEAT_KEY = 'christmas-wheel-cheat'
 
 export const load = (): Game => {
   try {
@@ -80,6 +90,23 @@ export const load = (): Game => {
     return ok ? g : newGame()
   } catch {
     return newGame()
+  }
+}
+
+export const loadCheat = () => {
+  try {
+    return localStorage.getItem(CHEAT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export const saveCheat = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(CHEAT_KEY, '1')
+    else localStorage.removeItem(CHEAT_KEY)
+  } catch {
+    // Private mode: it lasts until the page is closed.
   }
 }
 
