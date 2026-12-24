@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
-  addMovie, knockOut, load, newGame, random, remaining, removeMovie, restart, save, sliceAt, targetAngle, undo, winner,
+  addMovie, knockOut, load, loadCheat, newGame, pickNext, random, remaining, removeMovie, restart, save, saveCheat, sliceAt, targetAngle, undo, winner,
 } from './game'
 import { outSound, tick, unlock, winSound } from './sound'
 import { Wheel } from './Wheel'
@@ -35,6 +35,7 @@ export function App() {
   const [leaving, setLeaving] = useState<{ id: string; size: number } | null>(null)
   const [muted, setMuted] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [cheat, setCheat] = useState(loadCheat)
   const [title, setTitle] = useState('')
   const disc = useRef<SVGGElement>(null)
   const angle = useRef(0)
@@ -42,6 +43,22 @@ export function App() {
   mutedRef.current = muted
 
   useEffect(() => save(game), [game])
+  useEffect(() => saveCheat(cheat), [cheat])
+
+  // Shift+W turns cheat mode on. Start over (or Play again) turns it off.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.shiftKey && e.code === 'KeyW') setCheat(true)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+
+  const startOver = () => {
+    setGame(restart)
+    setCheat(false)
+  }
 
   const left = remaining(game)
   const won = winner(game)
@@ -66,7 +83,7 @@ export function App() {
     setPhase('spinning')
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
     const n = left.length
-    const pick = left[Math.floor(random() * n)]
+    const pick = pickNext(game, cheat)
     const from = angle.current % 360
     const to = targetAngle(from, left.indexOf(pick), n, calm ? 0 : 6)
     let slice = sliceAt(from, n)
@@ -113,7 +130,7 @@ export function App() {
       </div>
       <main>
         <section className="stage">
-          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} discRef={disc} />
+          <Wheel movies={left} all={game.movies} leaving={leaving} spinning={phase === 'spinning'} won={!!won} cheat={cheat} discRef={disc} />
         </section>
 
         <section className="side">
@@ -142,13 +159,13 @@ export function App() {
             )}
           </div>
           {won ? (
-            <button className="spin" onClick={() => setGame(restart)}>Play again</button>
+            <button className="spin" onClick={startOver}>Play again</button>
           ) : (
             <button className="spin" onClick={spin} disabled={busy}>Spin</button>
           )}
           <div className="tools">
             <button onClick={() => setGame(undo)} disabled={busy || !game.out.length}>Undo</button>
-            <button onClick={() => setGame(restart)} disabled={busy || !game.out.length}>Start over</button>
+            <button onClick={startOver} disabled={busy || !game.out.length}>Start over</button>
             <button onClick={() => setEditing(!editing)} disabled={busy} aria-expanded={editing}>
               {editing ? 'Done' : 'Edit movies'}
             </button>

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addMovie, knockOut, newGame, remaining, removeMovie, sliceAt, targetAngle, undo, winner } from './game'
+import { addMovie, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, winner } from './game'
 
 test('starts with the 15 movies', () => {
   expect(remaining(newGame())).toHaveLength(15)
@@ -40,4 +40,14 @@ test('adding ignores blanks and duplicates; removing keeps two in play', () => {
   let h = g
   for (const m of g.movies) h = removeMovie(h, m.id)
   expect(remaining(h)).toHaveLength(2)
+})
+
+test('cheat mode always picks White Chicks while it is in, then draws fairly', () => {
+  const g = newGame()
+  for (const r of [0, 0.3, 0.999]) expect(pickNext(g, true, r).title).toBe('White Chicks')
+  const after = knockOut(g, pickNext(g, true).id)
+  expect(pickNext(after, true, 0).title).toBe('The Grinch')
+  expect(pickNext(after, true, 0.999).title).toBe('Prancer')
+  expect(pickNext(undo(after), true, 0).title).toBe('White Chicks')
+  expect(pickNext(g, false, 0).title).toBe('The Grinch')
 })
