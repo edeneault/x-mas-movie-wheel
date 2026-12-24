@@ -47,7 +47,12 @@ li.winner { background: #b81626; box-shadow: 0 2px 0 #5c0a15; }
 li.winner, li.winner small { color: var(--snow); }
 .list button { border: 1.5px solid #9c1220; background: #fff; color: #9c1220; padding: 0 14px; }
 li span { overflow-wrap: anywhere; }
-li button { flex: none; margin-right: -6px; }
+ul.editing { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); }
+.edit { flex: none; display: flex; gap: 8px; margin-right: -6px; }
+.rename { flex: 1; flex-wrap: nowrap; margin: 0 -6px 0 -10px; }
+.rename input { flex: 1; }
+.years { display: block; margin-bottom: 16px; }
+select { font: inherit; min-height: 44px; margin-left: 6px; padding: 0 10px; border: 1.5px solid #9c1220; border-radius: 10px; background: #fff; color: #9c1220; }
 form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .where { margin-bottom: 14px; }
 input { flex: 1 1 220px; max-width: 420px; font-size: 17px; border: 1.5px solid #9c1220; background: #fff; color: #2a1118; padding: 0 14px; }

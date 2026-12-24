@@ -1,17 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // This year's list and last year's can be changed. Older ones are kept as they were.
+    function open(year) {
+      return year.matches('20[0-9]{2}') && int(year) >= request.time.year() - 1 && int(year) <= request.time.year();
+    }
+    function isMovie(data) {
+      return data.keys().hasOnly(['title', 'at'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 60
+        && data.at is number;
+    }
+
+    match /years/{year} {
+      allow read: if true;
+      allow create: if open(year) && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is number;
+
+      match /movies/{id} {
+        allow read: if true;
+        allow create, update: if open(year) && id.matches('[cm][0-9a-z]{1,24}') && isMovie(request.resource.data);
+        allow delete: if open(year);
+      }
+    }
+
+    // The list as it was stored on 2026-12-24, before there was one per year. The site copies it once.
     match /movies/{id} {
       allow read, delete: if true;
-      allow create, update: if
-        (id.matches('c[0-9a-z]{8,24}')
-          && request.resource.data.keys().hasOnly(['title', 'at'])
-          && request.resource.data.title is string
-          && request.resource.data.title.size() > 0
-          && request.resource.data.title.size() <= 60
-          && request.resource.data.at is number)
-        || (id.matches('m[0-9]{1,2}')
-          && request.resource.data == {'removed': true});
+      allow create, update: if (id.matches('c[0-9a-z]{8,24}') && isMovie(request.resource.data))
+        || (id.matches('m[0-9]{1,2}') && request.resource.data == {'removed': true});
     }
   }
 }
