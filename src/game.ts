@@ -3,6 +3,9 @@
 export type Movie = { id: string; title: string }
 export type Game = { movies: Movie[]; out: string[] } // out: ids, in the order they were knocked out
 
+/** What the shared list says: movies people added, and ids of original movies people removed. */
+export type SharedList = { added: Movie[]; removed: string[] }
+
 const TITLES = [
   'The Grinch',
   'Home Alone',
@@ -44,7 +47,7 @@ export const restart = (g: Game): Game => ({ ...g, out: [] })
 export const addMovie = (g: Game, raw: string): Game => {
   const title = raw.trim().replace(/\s+/g, ' ').slice(0, 60)
   if (!title || g.movies.some((m) => m.title.toLowerCase() === title.toLowerCase())) return g
-  return { ...g, movies: [...g.movies, { id: `c${Date.now()}`, title }] }
+  return { ...g, movies: [...g.movies, { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`, title }] }
 }
 
 export const removeMovie = (g: Game, id: string): Game =>
@@ -59,6 +62,32 @@ export const addNewOriginals = (g: Game, known: number): Game => {
   // A finished game keeps its winner; the new movies join at the next start over.
   const out = winner(g) ? [...fresh.map((m) => m.id), ...g.out] : g.out
   return { movies: [...g.movies, ...fresh], out }
+}
+
+const isAdded = (m: Movie) => m.id.startsWith('c')
+
+/** Movies added on this device that the shared list has never had, such as ones added while offline. */
+export const unshared = (g: Game, shared: SharedList, seen: string[]) =>
+  g.movies.filter((m) => {
+    if (!isAdded(m) || seen.includes(m.id)) return false
+    const there = [...newGame().movies.filter((o) => !shared.removed.includes(o.id)), ...shared.added]
+    return !there.some((s) => s.id === m.id || s.title.toLowerCase() === m.title.toLowerCase())
+  })
+
+/** Brings this device's list in line with the shared one, keeping the game in progress. */
+export const applyShared = (g: Game, shared: SharedList, seen: string[]): Game => {
+  const originals = newGame().movies
+  const kept = originals.filter((m) => !shared.removed.includes(m.id))
+  const titles = new Set<string>()
+  let movies = [...kept, ...shared.added, ...unshared(g, shared, seen)].filter((m) => {
+    const key = m.title.toLowerCase()
+    return !titles.has(key) && titles.add(key)
+  })
+  if (movies.length < 2) movies = originals // a wheel needs two movies
+  const same = movies.length === g.movies.length && movies.every((m, i) => m.id === g.movies[i].id && m.title === g.movies[i].title)
+  if (same) return g
+  const out = g.out.filter((id) => movies.some((m) => m.id === id))
+  return { movies, out: out.length < movies.length ? out : [] }
 }
 
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
@@ -94,6 +123,7 @@ export const targetAngle = (from: number, index: number, n: number, turns: numbe
 
 const KEY = 'christmas-wheel-v1'
 const CHEAT_KEY = 'christmas-wheel-cheat'
+const SEEN_KEY = 'christmas-wheel-seen'
 
 export const load = (): Game => {
   try {
@@ -108,6 +138,24 @@ export const load = (): Game => {
     return ok ? addNewOriginals({ movies: g.movies, out: g.out }, g.originals ?? 15) : newGame()
   } catch {
     return newGame()
+  }
+}
+
+/** Ids of added movies this device has seen on the shared list: if one is gone, someone removed it. */
+export const loadSeen = (): string[] => {
+  try {
+    const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')
+    return Array.isArray(seen) ? seen : []
+  } catch {
+    return []
+  }
+}
+
+export const saveSeen = (seen: string[]) => {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(seen))
+  } catch {
+    // Private mode: nothing to remember.
   }
 }
 

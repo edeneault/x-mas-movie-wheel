@@ -14,3 +14,11 @@ The movies are in `src/game.ts`. "Edit movies" in the app changes them for that 
 
 The background is [a snowy forest path](https://unsplash.com/photos/snowy-forest-path-illuminated-by-warm-string-lights-4IXCwCaj1gY)
 by Vitalijs Barilo on Unsplash (Unsplash License). The wreath is drawn by `art/paint.js`; `node art/render.mjs` redraws it.
+
+## Shared movie list
+
+Movies added or removed on one device show up on every other one, through Firestore (Firebase project
+`xmas-wheel-701a2`). Knocked-out movies and cheat mode stay on each device. If Firestore can't be reached,
+each device keeps its own list. There is no sign-in: anyone with the address can change the list, within the
+limits in `firestore.rules`. Publishing the site doesn't publish the rules: after changing them, paste the file
+into the Firebase console, under Firestore Database, Rules.

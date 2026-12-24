@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addMovie, addNewOriginals, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, winner } from './game'
+import { addMovie, addNewOriginals, applyShared, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, unshared, winner } from './game'
 
 test('starts with the 16 movies', () => {
   expect(remaining(newGame())).toHaveLength(16)
@@ -87,4 +87,29 @@ test('a list saved with 15 originals gains the new one, keeping its game', () =>
   expect(addNewOriginals(typed, 15)).toBe(typed)
   const done = { ...old, out: old.movies.slice(1).map((m) => m.id) }
   expect(winner(addNewOriginals(done, 15))!.id).toBe('m0')
+})
+
+test('the shared list adds and removes movies and keeps the game going', () => {
+  const g = knockOut(knockOut(newGame(), 'm0'), 'm1')
+  const next = applyShared(g, { added: [{ id: 'cgremlins', title: 'Gremlins' }], removed: ['m1', 'm2'] }, [])
+  expect(next.movies.map((m) => m.id)).toEqual(['m0', ...Array.from({ length: 13 }, (_, i) => `m${i + 3}`), 'cgremlins'])
+  expect(next.out).toEqual(['m0'])
+  expect(applyShared(next, { added: [{ id: 'cgremlins', title: 'Gremlins' }], removed: ['m1', 'm2'] }, [])).toBe(next)
+})
+
+test('a movie added here is kept until shared, then follows the shared list', () => {
+  const g = addMovie(newGame(), 'Gremlins')
+  const empty = { added: [], removed: [] }
+  const id = g.movies[16].id
+  expect(id).toMatch(/^c[0-9a-z]{8,24}$/)
+  expect(unshared(g, empty, []).map((m) => m.id)).toEqual([id])
+  expect(applyShared(g, empty, [])).toBe(g)
+  expect(applyShared(g, empty, [id]).movies).toHaveLength(16) // someone removed it
+})
+
+test('duplicate titles show once, and an emptied list falls back to the originals', () => {
+  const twice = { added: [{ id: 'ca', title: 'Gremlins' }, { id: 'cb', title: 'GREMLINS' }, { id: 'cc', title: 'elf' }], removed: [] }
+  expect(applyShared(newGame(), twice, []).movies).toHaveLength(17)
+  expect(unshared(addMovie(newGame(), 'gremlins'), twice, [])).toEqual([]) // already on the shared list
+  expect(applyShared(addMovie(newGame(), 'X'), { added: [], removed: newGame().movies.map((m) => m.id) }, []).movies.length).toBeGreaterThan(1)
 })
