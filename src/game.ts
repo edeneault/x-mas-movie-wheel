@@ -3,8 +3,8 @@
 export type Movie = { id: string; title: string }
 export type Game = { movies: Movie[]; out: string[] } // out: ids, in the order they were knocked out
 
-/** What the shared list says: movies people added, and ids of original movies people removed. */
-export type SharedList = { added: Movie[]; removed: string[] }
+/** The first year with a wheel. Its list starts from these; later years start empty. */
+export const FIRST_YEAR = 2026
 
 const TITLES = [
   'The Grinch',
@@ -23,7 +23,7 @@ const TITLES = [
   'The Polar Express',
   'Prancer',
   'Christmas at the Cabin',
-] // add new ones at the end: ids and saved lists go by position
+]
 
 export const newGame = (): Game => ({
   movies: TITLES.map((title, i) => ({ id: `m${i}`, title })),
@@ -34,7 +34,7 @@ export const remaining = (g: Game) => g.movies.filter((m) => !g.out.includes(m.i
 
 export const winner = (g: Game): Movie | null => {
   const left = remaining(g)
-  return left.length === 1 ? left[0] : null
+  return left.length === 1 && g.out.length > 0 ? left[0] : null
 }
 
 export const knockOut = (g: Game, id: string): Game =>
@@ -44,50 +44,50 @@ export const undo = (g: Game): Game => ({ ...g, out: g.out.slice(0, -1) })
 
 export const restart = (g: Game): Game => ({ ...g, out: [] })
 
-export const addMovie = (g: Game, raw: string): Game => {
+/** A title fit for the list, or null if it is blank or already there (other than on the movie `id`). */
+const cleanTitle = (g: Game, raw: string, id?: string) => {
   const title = raw.trim().replace(/\s+/g, ' ').slice(0, 60)
-  if (!title || g.movies.some((m) => m.title.toLowerCase() === title.toLowerCase())) return g
-  return { ...g, movies: [...g.movies, { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`, title }] }
+  return !title || g.movies.some((m) => m.id !== id && m.title.toLowerCase() === title.toLowerCase()) ? null : title
 }
+
+const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`
+
+export const addMovie = (g: Game, raw: string): Game => {
+  const title = cleanTitle(g, raw)
+  return title ? { ...g, movies: [...g.movies, { id: newId(), title }] } : g
+}
+
+export const renameMovie = (g: Game, id: string, raw: string): Game => {
+  const title = cleanTitle(g, raw, id)
+  return title ? { ...g, movies: g.movies.map((m) => (m.id === id ? { id, title } : m)) } : g
+}
+
+/** In the middle of a game, two movies must stay in play. */
+export const canRemove = (g: Game, id: string) => !g.out.length || g.out.includes(id) || remaining(g).length > 2
 
 export const removeMovie = (g: Game, id: string): Game =>
-  remaining(g).length > 2 || g.out.includes(id)
-    ? { movies: g.movies.filter((m) => m.id !== id), out: g.out.filter((o) => o !== id) }
-    : g
+  canRemove(g, id) ? { movies: g.movies.filter((m) => m.id !== id), out: g.out.filter((o) => o !== id) } : g
 
-/** Gives a list saved when there were only `known` original movies the ones added to the originals since. */
-export const addNewOriginals = (g: Game, known: number): Game => {
-  const fresh = newGame().movies.slice(known).filter((n) => !g.movies.some((m) => m.title.toLowerCase() === n.title.toLowerCase()))
-  if (!fresh.length) return g
-  // A finished game keeps its winner; the new movies join at the next start over.
-  const out = winner(g) ? [...fresh.map((m) => m.id), ...g.out] : g.out
-  return { movies: [...g.movies, ...fresh], out }
-}
-
-const isAdded = (m: Movie) => m.id.startsWith('c')
-
-/** Movies added on this device that the shared list has never had, such as ones added while offline. */
-export const unshared = (g: Game, shared: SharedList, seen: string[]) =>
-  g.movies.filter((m) => {
-    if (!isAdded(m) || seen.includes(m.id)) return false
-    const there = [...newGame().movies.filter((o) => !shared.removed.includes(o.id)), ...shared.added]
-    return !there.some((s) => s.id === m.id || s.title.toLowerCase() === m.title.toLowerCase())
-  })
-
-/** Brings this device's list in line with the shared one, keeping the game in progress. */
-export const applyShared = (g: Game, shared: SharedList, seen: string[]): Game => {
-  const originals = newGame().movies
-  const kept = originals.filter((m) => !shared.removed.includes(m.id))
-  const titles = new Set<string>()
-  let movies = [...kept, ...shared.added, ...unshared(g, shared, seen)].filter((m) => {
-    const key = m.title.toLowerCase()
-    return !titles.has(key) && titles.add(key)
-  })
-  if (movies.length < 2) movies = originals // a wheel needs two movies
+/** Takes over the shared list, keeping the game in progress. */
+export const applyShared = (g: Game, movies: Movie[]): Game => {
   const same = movies.length === g.movies.length && movies.every((m, i) => m.id === g.movies[i].id && m.title === g.movies[i].title)
   if (same) return g
   const out = g.out.filter((id) => movies.some((m) => m.id === id))
   return { movies, out: out.length < movies.length ? out : [] }
+}
+
+/**
+ * The first year's list, from how it was stored before there was one per year: only the movies people
+ * added, and the ids of the original ones they removed.
+ */
+export const firstList = (old: { id: string; title?: unknown; at?: unknown; removed?: unknown }[]) => {
+  const originals = newGame().movies.filter((m) => !old.some((o) => o.id === m.id && o.removed === true))
+  const added = old.flatMap(({ id, title, at }) => (typeof title === 'string' ? [{ id, title, at: Number(at) || 0 }] : []))
+  const titles = new Set<string>()
+  return [...originals.map((m, i) => ({ ...m, at: i })), ...added.sort((a, b) => a.at - b.at)].filter((m) => {
+    const key = m.title.toLowerCase()
+    return !titles.has(key) && titles.add(key)
+  })
 }
 
 /** Uniform in [0, 1), from the browser's cryptographic generator. */
@@ -121,39 +121,41 @@ export const targetAngle = (from: number, index: number, n: number, turns: numbe
   return from + turns * 360 + mod(-spot - from, 360)
 }
 
-const KEY = 'christmas-wheel-v1'
+const OLD_KEY = 'christmas-wheel-v1' // from before there was a list per year
+const keyOf = (year: number) => `christmas-wheel-${year}`
+const YEARS_KEY = 'christmas-wheel-years'
 const CHEAT_KEY = 'christmas-wheel-cheat'
-const SEEN_KEY = 'christmas-wheel-seen'
 
-export const load = (): Game => {
+/** The list and game this device last had for a year. */
+export const load = (year: number): Game => {
+  const fresh = year === FIRST_YEAR ? newGame() : { movies: [], out: [] }
   try {
-    const g = JSON.parse(localStorage.getItem(KEY) ?? '') as Game & { originals?: number }
+    const old = year === FIRST_YEAR ? localStorage.getItem(OLD_KEY) : null
+    const g = JSON.parse(localStorage.getItem(keyOf(year)) ?? old ?? '') as Game
     const ok =
       Array.isArray(g.movies) &&
-      g.movies.length > 1 &&
       g.movies.every((m) => typeof m?.id === 'string' && typeof m?.title === 'string') &&
       Array.isArray(g.out) &&
-      remaining(g).length > 0
-    // Lists saved before `originals` was recorded had 15.
-    return ok ? addNewOriginals({ movies: g.movies, out: g.out }, g.originals ?? 15) : newGame()
+      (!g.out.length || remaining(g).length > 0)
+    return ok ? { movies: g.movies, out: g.out } : fresh
   } catch {
-    return newGame()
+    return fresh
   }
 }
 
-/** Ids of added movies this device has seen on the shared list: if one is gone, someone removed it. */
-export const loadSeen = (): string[] => {
+/** The years this device knows to have a list, oldest first. */
+export const loadYears = (): number[] => {
   try {
-    const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')
-    return Array.isArray(seen) ? seen : []
+    const years = JSON.parse(localStorage.getItem(YEARS_KEY) ?? '')
+    return Array.isArray(years) && years.length && years.every(Number.isInteger) ? years : [FIRST_YEAR]
   } catch {
-    return []
+    return [FIRST_YEAR]
   }
 }
 
-export const saveSeen = (seen: string[]) => {
+export const saveYears = (years: number[]) => {
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify(seen))
+    localStorage.setItem(YEARS_KEY, JSON.stringify(years))
   } catch {
     // Private mode: nothing to remember.
   }
@@ -176,9 +178,9 @@ export const saveCheat = (on: boolean) => {
   }
 }
 
-export const save = (g: Game) => {
+export const save = (year: number, g: Game) => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...g, originals: TITLES.length }))
+    localStorage.setItem(keyOf(year), JSON.stringify(g))
   } catch {
     // Private mode: the game still works, it just isn't remembered.
   }

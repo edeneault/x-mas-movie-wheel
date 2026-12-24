@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addMovie, addNewOriginals, applyShared, knockOut, newGame, pickNext, remaining, removeMovie, sliceAt, targetAngle, undo, unshared, winner } from './game'
+import { addMovie, applyShared, firstList, knockOut, newGame, pickNext, remaining, removeMovie, renameMovie, sliceAt, targetAngle, undo, winner } from './game'
 
 test('starts with the 16 movies', () => {
   expect(remaining(newGame())).toHaveLength(16)
@@ -32,14 +32,17 @@ test('undo brings the last movie back', () => {
   expect(undo(knockOut(g, 'm3'))).toEqual(g)
 })
 
-test('adding ignores blanks and duplicates; removing keeps two in play', () => {
+test('adding ignores blanks and duplicates; removing keeps two in play during a game', () => {
   const g = newGame()
   expect(addMovie(g, '  ')).toBe(g)
   expect(addMovie(g, 'elf')).toBe(g)
   expect(remaining(addMovie(g, 'Gremlins'))).toHaveLength(17)
-  let h = g
-  for (const m of g.movies) h = removeMovie(h, m.id)
+  let h = knockOut(g, 'm0')
+  for (const m of g.movies.slice(1)) h = removeMovie(h, m.id)
   expect(remaining(h)).toHaveLength(2)
+  h = g
+  for (const m of g.movies) h = removeMovie(h, m.id)
+  expect(h.movies).toHaveLength(0)
 })
 
 test('cheat mode always picks White Chicks while it is in', () => {
@@ -77,39 +80,45 @@ test('switched on mid-game, cheat mode still saves Guardians; without it, any mo
   expect(winners.size).toBe(16)
 })
 
-test('a list saved with 15 originals gains the new one, keeping its game', () => {
-  const old = { movies: newGame().movies.slice(0, 15), out: ['m0', 'm3'] }
-  const g = addNewOriginals(old, 15)
-  expect(g.movies.at(-1)).toEqual({ id: 'm15', title: 'Christmas at the Cabin' })
-  expect(g.out).toEqual(old.out)
-  expect(addNewOriginals(old, 16)).toBe(old) // removed by hand since: stays removed
-  const typed = addMovie(old, 'christmas at the cabin')
-  expect(addNewOriginals(typed, 15)).toBe(typed)
-  const done = { ...old, out: old.movies.slice(1).map((m) => m.id) }
-  expect(winner(addNewOriginals(done, 15))!.id).toBe('m0')
+test('a year can start empty, and one movie is not a winner', () => {
+  const empty = { movies: [], out: [] }
+  expect(winner(empty)).toBeNull()
+  const one = addMovie(empty, 'Gremlins')
+  expect(one.movies[0].id).toMatch(/^[cm][0-9a-z]{1,24}$/)
+  expect(winner(one)).toBeNull()
+  expect(knockOut(one, one.movies[0].id)).toBe(one)
 })
 
-test('the shared list adds and removes movies and keeps the game going', () => {
+test('renaming keeps the movie in its place and in or out', () => {
+  const g = knockOut(newGame(), 'm3')
+  const next = renameMovie(g, 'm3', '  The   Holiday 2 ')
+  expect(next.movies[3]).toEqual({ id: 'm3', title: 'The Holiday 2' })
+  expect(next.out).toEqual(['m3'])
+  expect(renameMovie(g, 'm3', 'ELF')).toBe(g)
+  expect(renameMovie(g, 'm3', ' ')).toBe(g)
+  expect(renameMovie(g, 'm3', 'the holiday').movies[3].title).toBe('the holiday')
+})
+
+test('the shared list replaces this one and keeps the game going', () => {
   const g = knockOut(knockOut(newGame(), 'm0'), 'm1')
-  const next = applyShared(g, { added: [{ id: 'cgremlins', title: 'Gremlins' }], removed: ['m1', 'm2'] }, [])
-  expect(next.movies.map((m) => m.id)).toEqual(['m0', ...Array.from({ length: 13 }, (_, i) => `m${i + 3}`), 'cgremlins'])
-  expect(next.out).toEqual(['m0'])
-  expect(applyShared(next, { added: [{ id: 'cgremlins', title: 'Gremlins' }], removed: ['m1', 'm2'] }, [])).toBe(next)
+  const movies = [...g.movies.filter((m) => m.id !== 'm1'), { id: 'cgremlins', title: 'Gremlins' }]
+  const next = applyShared(g, movies)
+  expect(next).toEqual({ movies, out: ['m0'] })
+  expect(applyShared(next, [...movies])).toBe(next)
+  expect(applyShared(g, g.movies.slice(0, 2)).out).toEqual([]) // only knocked-out movies are left
+  expect(applyShared(g, [])).toEqual({ movies: [], out: [] })
 })
 
-test('a movie added here is kept until shared, then follows the shared list', () => {
-  const g = addMovie(newGame(), 'Gremlins')
-  const empty = { added: [], removed: [] }
-  const id = g.movies[16].id
-  expect(id).toMatch(/^c[0-9a-z]{8,24}$/)
-  expect(unshared(g, empty, []).map((m) => m.id)).toEqual([id])
-  expect(applyShared(g, empty, [])).toBe(g)
-  expect(applyShared(g, empty, [id]).movies).toHaveLength(16) // someone removed it
-})
-
-test('duplicate titles show once, and an emptied list falls back to the originals', () => {
-  const twice = { added: [{ id: 'ca', title: 'Gremlins' }, { id: 'cb', title: 'GREMLINS' }, { id: 'cc', title: 'elf' }], removed: [] }
-  expect(applyShared(newGame(), twice, []).movies).toHaveLength(17)
-  expect(unshared(addMovie(newGame(), 'gremlins'), twice, [])).toEqual([]) // already on the shared list
-  expect(applyShared(addMovie(newGame(), 'X'), { added: [], removed: newGame().movies.map((m) => m.id) }, []).movies.length).toBeGreaterThan(1)
+test('the first list per year is the old shared one, without duplicates', () => {
+  expect(firstList([]).map(({ id, title }) => ({ id, title }))).toEqual(newGame().movies)
+  const list = firstList([
+    { id: 'cb', title: 'Krampus', at: 200 },
+    { id: 'ca', title: 'Gremlins', at: 100 },
+    { id: 'cc', title: 'elf', at: 300 },
+    { id: 'm2', removed: true },
+  ])
+  expect(list.map((m) => m.id)).not.toContain('m2')
+  expect(list).toHaveLength(17)
+  expect(list.slice(-2).map((m) => m.title)).toEqual(['Gremlins', 'Krampus'])
+  expect(list.map((m) => m.at)).toEqual([...list.map((m) => m.at)].sort((a, b) => a - b))
 })

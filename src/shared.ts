@@ -1,54 +1,78 @@
-// The movie list everyone shares, in Firestore: one document per added movie, and one per original
-// movie that was removed. Knocked-out movies and cheat mode are never shared.
-import type { Movie, SharedList } from './game'
+// The movie lists everyone shares, in Firestore: years/2026/movies/{id}, one list per year.
+// Knocked-out movies and cheat mode are never shared.
+import type { Firestore } from 'firebase/firestore'
+import { FIRST_YEAR, firstList, type Movie } from './game'
 import { firebaseConfig } from './firebase-config'
-
-export type Shared = {
-  add: (movie: Movie) => void
-  remove: (id: string) => void
-  restore: () => void
-}
 
 export const canShare = firebaseConfig !== null
 
-/** Connects and calls onList with every change from any device. The page works without it. */
-export const connect = async (onList: (list: SharedList) => void): Promise<Shared> => {
-  // Loaded after the page, so the wheel never waits for it.
+export type Shared = Awaited<ReturnType<typeof connect>>
+
+const warn = (e: unknown) => console.warn('Shared list:', e)
+
+// Loaded after the page, so the wheel never waits for it.
+const open = async () => {
   const [{ initializeApp }, fs] = await Promise.all([import('firebase/app'), import('firebase/firestore')])
-  const db = fs.getFirestore(initializeApp(firebaseConfig!))
+  // Changes made offline are kept in the browser and sent once the database can be reached.
+  const db = fs.initializeFirestore(initializeApp(firebaseConfig!), {
+    localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
+  })
   const emulator = import.meta.env.VITE_FIRESTORE_EMULATOR
   if (emulator) fs.connectFirestoreEmulator(db, '127.0.0.1', Number(emulator))
+  return { fs, db }
+}
 
-  const movies = fs.collection(db, 'movies')
-  const warn = (e: unknown) => console.warn('Shared list:', e)
-  let ids: string[] = []
+/** Fills the first year from the list as it was stored before there was one per year. */
+const moveFirstYear = async (fs: typeof import('firebase/firestore'), db: Firestore) => {
+  const old = await fs.getDocsFromServer(fs.collection(db, 'movies'))
+  const batch = fs.writeBatch(db)
+  // The rules refuse a second creation, and with it the whole batch, so this can only happen once.
+  batch.set(fs.doc(db, 'years', String(FIRST_YEAR)), { at: Date.now() })
+  for (const { id, title, at } of firstList(old.docs.map((d) => ({ id: d.id, ...d.data() }))))
+    batch.set(fs.doc(db, 'years', String(FIRST_YEAR), 'movies', id), { title, at })
+  await batch.commit()
+}
 
-  fs.onSnapshot(
-    fs.query(movies, fs.limit(100)),
-    { includeMetadataChanges: true },
-    (snapshot) => {
-      if (snapshot.metadata.fromCache) return // not from the server: the list saved on this device is better
-      ids = snapshot.docs.map((d) => d.id)
-      const list: SharedList = { added: [], removed: [] }
-      const dated: (Movie & { at: number })[] = []
-      for (const d of snapshot.docs) {
-        const { title, at, removed } = d.data()
-        if (removed === true) list.removed.push(d.id)
-        else if (typeof title === 'string' && title.trim()) dated.push({ id: d.id, title: title.trim().slice(0, 60), at: Number(at) || 0 })
-      }
-      list.added = dated.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map(({ id, title }) => ({ id, title }))
-      onList(list)
-    },
-    warn,
-  )
+/** Connects to the database. The page works without it. */
+export const connect = async () => {
+  const { fs, db } = await open()
+  const movies = (year: number) => fs.collection(db, 'years', String(year), 'movies')
 
   return {
-    add: ({ id, title }) => void fs.setDoc(fs.doc(movies, id), { title, at: Date.now() }).catch(warn),
-    remove: (id) =>
-      void (id.startsWith('m') ? fs.setDoc(fs.doc(movies, id), { removed: true }) : fs.deleteDoc(fs.doc(movies, id))).catch(warn),
-    restore: () => {
+    /** Calls onYears with the years that have a list, now and at every change. */
+    watchYears: (onYears: (years: number[]) => void) =>
+      fs.onSnapshot(
+        fs.collection(db, 'years'),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return
+          if (snapshot.empty) moveFirstYear(fs, db).catch(warn)
+          else onYears(snapshot.docs.map((d) => Number(d.id)).sort())
+        },
+        warn,
+      ),
+
+    /** Calls onMovies with a year's list, now and at every change. */
+    watchMovies: (year: number, onMovies: (movies: Movie[]) => void) => {
+      let reached = false
+      return fs.onSnapshot(
+        fs.query(movies(year), fs.orderBy('at'), fs.limit(200)),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          // Until the server has answered, the list this page saved is the better one.
+          reached ||= !snapshot.metadata.fromCache
+          if (reached) onMovies(snapshot.docs.map((d) => ({ id: d.id, title: String(d.data().title) })))
+        },
+        warn,
+      )
+    },
+
+    startYear: (year: number) => void fs.setDoc(fs.doc(db, 'years', String(year)), { at: Date.now() }).catch(warn),
+    add: (year: number, { id, title }: Movie) => void fs.setDoc(fs.doc(movies(year), id), { title, at: Date.now() }).catch(warn),
+    rename: (year: number, id: string, title: string) => void fs.updateDoc(fs.doc(movies(year), id), { title }).catch(warn),
+    remove: (year: number, ids: string[]) => {
       const batch = fs.writeBatch(db)
-      ids.forEach((id) => batch.delete(fs.doc(movies, id)))
+      ids.forEach((id) => batch.delete(fs.doc(movies(year), id)))
       void batch.commit().catch(warn)
     },
   }
